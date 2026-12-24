@@ -111,6 +111,13 @@ window.GullyI18n = {
     p_footer: 'Scored with Gully Cricket', p_common: 'common', p_vs: 'VS', making: 'Making your poster…',
     shareHead: 'Gully Cricket · Match #{n} · {date}', sharePotm: 'Performer: {name} {line}', copyHint: 'Copy this text:',
 
+    editTeam: 'Edit team', changeOvers: 'Change overs', backToScoring: 'Back to scoring', newTag: 'New',
+    liveTeamSub: "Add players who come late. Players already in the match can't be changed.",
+    joined: '{name} joined {team}', errRemoveLate: "{name} can't be removed now. Use Undo instead.",
+    oversNow: 'Overs now', oversBowled: 'Bowled so far', target: 'Target', newOvers: 'New overs', oversN: '{n} overs', oversN1: '1 over', oversWas: '{n} (was {was})',
+    oversBothNote: 'Both innings will have these overs.', oversChaseNote: 'Only this chase changes. The target stays the same.',
+    oversEndsNow: 'These overs are already bowled, so the innings will end now.', setOvers: 'Set to {x}', oversSet: 'Match is now {x}', errOvers: "Overs can't be changed to that.",
+
     language: 'Language', theme: 'Theme', th_auto: 'Auto', th_light: 'Light', th_dark: 'Dark',
     glass: 'Look', gl_on: 'Glass', gl_off: 'Solid', glassSub: 'Solid is easier to read in bright sun.',
     storage: 'Storage', st_cloud: 'Saved to your Claude account', st_local: 'Saved in this browser only', st_checking: 'Connecting…',
@@ -232,6 +239,13 @@ window.GullyI18n = {
     copyFailed: 'ಇಲ್ಲಿ ನಕಲಿಸಲಾಗಲಿಲ್ಲ. ಚಿತ್ರ ಒತ್ತಿ ಹಿಡಿಯಿರಿ.', declined: 'ಉಳಿಸುವುದು ರದ್ದಾಯಿತು', busy: 'ಸ್ವಲ್ಪ ಕಾಯಿರಿ, ಉಳಿಸುವ ವಿಂಡೋ ಈಗಾಗಲೇ ತೆರೆದಿದೆ.',
     p_footer: 'ಗಲ್ಲಿ ಕ್ರಿಕೆಟ್‌ನಲ್ಲಿ ಸ್ಕೋರ್ ಮಾಡಲಾಗಿದೆ', p_common: 'ಕಾಮನ್', p_vs: 'VS', making: 'ಪೋಸ್ಟರ್ ತಯಾರಾಗುತ್ತಿದೆ…',
     shareHead: 'ಗಲ್ಲಿ ಕ್ರಿಕೆಟ್ · ಪಂದ್ಯ #{n} · {date}', sharePotm: 'ಪಂದ್ಯಶ್ರೇಷ್ಠ: {name} {line}', copyHint: 'ಈ ಪಠ್ಯವನ್ನು ನಕಲಿಸಿ:',
+
+    editTeam: 'ತಂಡ ಬದಲಿಸಿ', changeOvers: 'ಓವರ್ ಬದಲಿಸಿ', backToScoring: 'ಸ್ಕೋರಿಂಗ್‌ಗೆ ಹಿಂತಿರುಗಿ', newTag: 'ಹೊಸ',
+    liveTeamSub: 'ತಡವಾಗಿ ಬಂದ ಆಟಗಾರರನ್ನು ಸೇರಿಸಿ. ಈಗಾಗಲೇ ಆಡುತ್ತಿರುವವರನ್ನು ಬದಲಿಸಲು ಆಗುವುದಿಲ್ಲ.',
+    joined: '{name} {team} ತಂಡ ಸೇರಿದರು', errRemoveLate: '{name} ಅವರನ್ನು ಈಗ ತೆಗೆಯಲು ಆಗುವುದಿಲ್ಲ. ಅನ್‌ಡು ಬಳಸಿ.',
+    oversNow: 'ಈಗಿನ ಓವರ್‌ಗಳು', oversBowled: 'ಇಲ್ಲಿಯವರೆಗೆ ಬೌಲ್ ಆಗಿದ್ದು', target: 'ಗುರಿ', newOvers: 'ಹೊಸ ಓವರ್‌ಗಳು', oversN: '{n} ಓವರ್', oversN1: '1 ಓವರ್', oversWas: '{n} (ಮೊದಲು {was})',
+    oversBothNote: 'ಎರಡೂ ಇನ್ನಿಂಗ್ಸ್‌ಗೆ ಇಷ್ಟೇ ಓವರ್‌ಗಳು.', oversChaseNote: 'ಈ ಚೇಸ್ ಮಾತ್ರ ಬದಲಾಗುತ್ತದೆ. ಗುರಿ ಹಾಗೆಯೇ ಇರುತ್ತದೆ.',
+    oversEndsNow: 'ಇಷ್ಟು ಓವರ್ ಈಗಾಗಲೇ ಮುಗಿದಿದೆ, ಆದ್ದರಿಂದ ಇನ್ನಿಂಗ್ಸ್ ಈಗಲೇ ಮುಗಿಯುತ್ತದೆ.', setOvers: '{x} ಮಾಡಿ', oversSet: 'ಪಂದ್ಯ ಈಗ {x}', errOvers: 'ಓವರ್ ಹಾಗೆ ಬದಲಿಸಲು ಆಗುವುದಿಲ್ಲ.',
 
     language: 'ಭಾಷೆ', theme: 'ಥೀಮ್', th_auto: 'ಸ್ವಯಂ', th_light: 'ಲೈಟ್', th_dark: 'ಡಾರ್ಕ್',
     glass: 'ನೋಟ', gl_on: 'ಗ್ಲಾಸ್', gl_off: 'ಸಾಲಿಡ್', glassSub: 'ಬಿಸಿಲಿನಲ್ಲಿ ಸಾಲಿಡ್ ಓದಲು ಸುಲಭ.',

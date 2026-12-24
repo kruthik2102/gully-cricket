@@ -480,5 +480,118 @@ test('ball text chips', () => {
   assert.strictEqual(E.formatOvers(9, 4), '2.1');
 });
 
+/* Adds a player the way the app does: listed in the team, then a join event. */
+function join(m, side, id) { m.teams[side].players.push({ id, name: id.toUpperCase() }); return go(m, { t: 'join', side, id }); }
+
+test('late player: not in the squad before joining, can bat and bowl after', () => {
+  const m = mk({ overs: 2 }, 3, 3);
+  go(m, start('a0', 'a1', 'b0'), W('bowled'));
+  let s = E.replay(m);
+  assert.deepStrictEqual(E.batterCandidates(s, s.innings[0]), ['a2']);
+  s = join(m, 'A', 'x1');
+  assert.deepStrictEqual(E.batterCandidates(s, s.innings[0]), ['a2', 'x1']);
+  s = go(m, { t: 'batter', id: 'x1' }, ...dots(5));
+  s = join(m, 'B', 'y1');
+  assert.ok(E.bowlerOptions(s, s.innings[0]).some((o) => o.id === 'y1' && !o.disabled));
+  s = go(m, { t: 'bowler', id: 'y1' }, B(4));
+  assert.strictEqual(s.innings[0].bowlers.y1.runs, 4);
+});
+
+test('late player: earlier balls replay exactly as before', () => {
+  const m = mk({ overs: 3, lastManStands: false }, 3, 3);
+  go(m, start('a0', 'a1', 'b0'), B(1), B(4), W('bowled'), { t: 'batter', id: 'a2' }, B(2));
+  const before = JSON.stringify(E.replay(m).innings[0].overs);
+  const s = join(m, 'A', 'x1');
+  assert.strictEqual(JSON.stringify(s.innings[0].overs), before);
+  // One more wicket no longer ends the innings: there is someone left to bat.
+  assert.deepStrictEqual(go(m, W('bowled')).pending, { type: 'batter' });
+  assert.strictEqual(go(m, { t: 'batter', id: 'x1' }, W('bowled')).innings[0].endReason, 'allout');
+});
+
+test('late player ends the last batter\'s solo stand; a chosen solo innings stays solo', () => {
+  const m = mk({ overs: 3 }, 2, 3);
+  let s = go(m, start('a0', 'a1', 'b0'), W('bowled'));
+  assert.ok(s.innings[0].solo);
+  s = join(m, 'A', 'x1');
+  assert.deepStrictEqual(s.pending, { type: 'batter' });
+  s = go(m, { t: 'batter', id: 'x1' }, B(1));
+  assert.strictEqual(s.innings[0].striker, 'x1');
+  const m2 = mk({ overs: 3, singleBatter: true }, 3, 3);
+  go(m2, start('a0', null, 'b0'), B(1));
+  s = join(m2, 'A', 'x1');
+  assert.strictEqual(s.pending, null);
+  assert.ok(s.innings[0].solo);
+});
+
+test('late player for the side batting second counts in the wickets margin', () => {
+  const m = mk({ overs: 1 }, 3, 3);
+  go(m, start('a0', 'a1', 'b0'), ...dots(5));
+  join(m, 'B', 'y1');
+  const s = go(m, B(1), start('b0', 'y1', 'a0'), B(2));
+  assert.deepStrictEqual([s.result.type, s.result.margin], ['wickets', 4]);
+  assert.strictEqual(E.card(s.innings[1]).dnb.length, 2);
+});
+
+test('late player: undo, bad ids, not after the match or during a tie', () => {
+  const m = mk({ overs: 1 }, 3, 3);
+  go(m, start('a0', 'a1', 'b0'));
+  rejects(m, { t: 'join', side: 'A', id: 'nobody' }, 'bad_player');
+  rejects(m, { t: 'join', side: 'A', id: 'a0' }); // already playing
+  const before = JSON.stringify(E.replay(m).innings);
+  join(m, 'A', 'x1');
+  m.events.pop(); m.teams.A.players.pop();
+  assert.strictEqual(JSON.stringify(E.replay(m).innings), before);
+  go(m, ...dots(6), start('b0', 'b1', 'a0'), ...dots(6));
+  m.teams.A.players.push({ id: 'x2', name: 'X2' });
+  rejects(m, { t: 'join', side: 'A', id: 'x2' }, 'not_expected');
+});
+
+test('overs changed in the first innings apply to both sides', () => {
+  const m = mk({ overs: 2 });
+  let s = go(m, start('a0', 'a1', 'b0'), ...dots(6), { t: 'overs', n: 3 });
+  assert.deepStrictEqual(s.pending, { type: 'bowler' });
+  s = go(m, { t: 'bowler', id: 'b1' }, ...dots(6), { t: 'bowler', id: 'b0' }, ...dots(5));
+  assert.ok(!s.innings[0].done);
+  s = go(m, B(1));
+  assert.strictEqual(s.innings[0].endReason, 'overs');
+  assert.strictEqual(s.innings[1].maxBalls, 18);
+  assert.strictEqual(m.config.overs, 2);
+});
+
+test('overs changed in the chase leave the target and the first innings alone', () => {
+  const m = mk({ overs: 2 });
+  let s = go(m, start('a0', 'a1', 'b0'), B(6), { t: 'end' }, start('b0', 'b1', 'a0'), B(2), { t: 'overs', n: 1 });
+  assert.deepStrictEqual(E.chaseInfo(s.innings[1], 6), { need: 5, left: 5, rrr: 6 });
+  assert.strictEqual(s.innings[0].maxBalls, 12);
+  s = go(m, ...dots(5));
+  assert.deepStrictEqual([s.result.type, s.result.winner, s.result.margin], ['runs', 'A', 4]);
+});
+
+test('overs limits: the over in progress is finished; cutting to what is bowled ends the innings', () => {
+  const m = mk({ overs: 4 });
+  let s = go(m, start('a0', 'a1', 'b0'), ...dots(6), { t: 'bowler', id: 'b1' }, B(1));
+  assert.deepStrictEqual(E.oversLimits(s), { min: 2, max: 50, now: 4 });
+  rejects(m, { t: 'overs', n: 1 }, 'bad_overs');
+  rejects(m, { t: 'overs', n: 4 }, 'bad_overs');
+  rejects(m, { t: 'overs', n: 51 }, 'bad_overs');
+  rejects(m, { t: 'overs', n: 2.5 }, 'bad_overs');
+  s = go(m, ...dots(5), { t: 'overs', n: 2 });
+  assert.strictEqual(s.innings[0].endReason, 'overs');
+  assert.deepStrictEqual(s.pending, { type: 'openers' });
+  assert.strictEqual(s.innings[1].maxBalls, 12);
+});
+
+test('overs can be cut with a new batter still to come, and not in a super over', () => {
+  const m = mk({ overs: 3 });
+  let s = go(m, start('a0', 'a1', 'b0'), ...dots(5), W('bowled'), { t: 'overs', n: 1 });
+  assert.ok(s.innings[0].done);
+  const n = mk({ overs: 1 });
+  s = go(n, start('a0', 'a1', 'b0'), ...dots(6), start('b0', 'b1', 'a0'), ...dots(6), { t: 'tiebreak', mode: 'super' });
+  assert.strictEqual(E.oversLimits(s), null);
+  rejects(n, { t: 'overs', n: 2 }, 'not_expected');
+  n.teams.B.players.push({ id: 'y1', name: 'Y1' });
+  assert.ok(go(n, { t: 'join', side: 'B', id: 'y1' }).innings[2].squad.indexOf('y1') >= 0);
+});
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

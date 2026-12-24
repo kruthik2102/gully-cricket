@@ -604,6 +604,24 @@ table.sc { width: 100%; border-collapse: collapse; font-variant-numeric: tabular
 .add-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .add-row .field { min-width: 0; }
 .errors { margin: 0; padding: 12px 18px; border-radius: 20px; background: color-mix(in srgb, var(--tape) 16%, var(--s-pane)); color: var(--ink); font-weight: 600; display: grid; gap: 4px; }
+/* Late players and overs, changed while scoring */
+.live-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.live-tools > :only-child { grid-column: 1 / -1; }
+.live-tools .pill { padding-inline: 10px; line-height: 1.2; }
+.live-tools svg { flex: none; }
+.sheet .live-tools { margin-top: 8px; gap: 8px; }
+.sheet .live-tools .pill { min-height: 44px; font-size: 13px; }
+.live-note { margin: 0 4px; font-size: 14px; }
+.team-head .sec { margin: 0; padding-block: 3px; line-height: 1.35; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.roster li.fixed { grid-template-columns: 26px minmax(0, 1fr); padding-right: 14px; }
+.roster li.fixed .pname { color: var(--ink-2); }
+.new-tag { margin-left: 8px; font: 650 12px/1 var(--f-body); color: var(--ink); }
+.new-tag.dim { color: var(--ink-3); }
+.quick-add { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+.quick-add svg { width: 16px; height: 16px; }
+.over-new, .over-warn { margin: 10px 0 0; font-weight: 650; }
+.over-warn { color: var(--tape); }
+.icon-btn:disabled { opacity: .38; cursor: not-allowed; }
 .stepper-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 10px; font-weight: 650; }
 .stepper-row .seg { flex: 0 1 210px; }
 .stepper { display: flex; align-items: center; gap: 10px; }
@@ -966,6 +984,9 @@ window.GullyAssets={"capO":"data:image/webp;base64,UklGRoyNAABXRUJQVlA4WAoAAAAQA
     if (match.joker && match.joker.id && ids.indexOf(match.joker.id) < 0) ids.push(match.joker.id);
     return ids;
   }
+  /* The squad as it stands at this point of the log: players who join later (a 'join' event) are left out until then,
+     so adding someone in the 4th over never changes how the first three are replayed. */
+  function squadNow(s, side) { return squad(s.match, side).filter((id) => !s.away.has(id)); }
   function isJoker(match, id) { return !!(match.joker && match.joker.id === id); }
   function teamOf(match, id) {
     if (match.joker && match.joker.id === id) return 'J';
@@ -975,7 +996,7 @@ window.GullyAssets={"capO":"data:image/webp;base64,UklGRoyNAABXRUJQVlA4WAoAAAAQA
   }
   /* Everyone can get out when batting alone (single-batter rule) or when the last batter may bat alone. */
   function totalWickets(s, side) {
-    const n = squad(s.match, side).length;
+    const n = squadNow(s, side).length;
     return s.config.lastManStands || s.config.singleBatter ? n : Math.max(1, n - 1);
   }
   function wicketsInHand(s, inn) {
@@ -989,12 +1010,11 @@ window.GullyAssets={"capO":"data:image/webp;base64,UklGRoyNAABXRUJQVlA4WAoAAAAQA
   }
 
   /* ---------- innings ---------- */
+  function newBatter(id) { return { id, runs: 0, balls: 0, fours: 0, sixes: 0, status: 'yet', how: null, bowler: null, retiredOnce: false }; }
   function newInnings(s, bat, o) {
-    const ids = squad(s.match, bat);
+    const ids = squadNow(s, bat);
     const batters = {};
-    ids.forEach((id) => {
-      batters[id] = { id, runs: 0, balls: 0, fours: 0, sixes: 0, status: 'yet', how: null, bowler: null, retiredOnce: false };
-    });
+    ids.forEach((id) => { batters[id] = newBatter(id); });
     return {
       idx: s.innings.length, bat, bowl: other(bat), isSuper: !!o.isSuper, superNo: o.superNo || 0,
       maxBalls: o.maxBalls, maxWkts: o.maxWkts == null ? Infinity : o.maxWkts,
@@ -1055,7 +1075,7 @@ window.GullyAssets={"capO":"data:image/webp;base64,UklGRoyNAABXRUJQVlA4WAoAAAAQA
      forChange = mid-over replacement ("baby over" / injury): the current bowler is left out. */
   function bowlerOptions(s, inn, forChange) {
     const c = s.config;
-    const ids = squad(s.match, inn.bowl).filter((id) => id !== inn.striker && id !== inn.nonStriker &&
+    const ids = squadNow(s, inn.bowl).filter((id) => id !== inn.striker && id !== inn.nonStriker &&
       (c.jokerBowls || !isJoker(s.match, id)) && !(forChange && id === inn.bowler));
     const cap = c.maxOversPerBowler > 0 && !inn.isSuper ? c.maxOversPerBowler * c.ballsPerOver : Infinity;
     const midOver = inn.overBalls > 0;
@@ -1128,7 +1148,7 @@ window.GullyAssets={"capO":"data:image/webp;base64,UklGRoyNAABXRUJQVlA4WAoAAAAQA
   /* ---------- event handlers ---------- */
   function applyStart(s, inn, e) {
     if (!s.pending || s.pending.type !== 'openers') throw fail('not_expected', 'start');
-    const bowlSquad = squad(s.match, inn.bowl);
+    const bowlSquad = squadNow(s, inn.bowl);
     const st = e.striker, ns = e.nonStriker || null, bw = e.bowler;
     if (inn.squad.indexOf(st) < 0) throw fail('bad_striker');
     // Single-batter rule: one batter at the crease. Otherwise a missing non-striker means "bat alone" this innings.
@@ -1269,6 +1289,40 @@ window.GullyAssets={"capO":"data:image/webp;base64,UklGRoyNAABXRUJQVlA4WAoAAAAQA
     finish(inn, 'declared');
   }
 
+  /* ---------- changes made while the match is on ---------- */
+  function canChangeMatch(s) { return !s.result && (!s.pending || ['openers', 'batter', 'bowler'].indexOf(s.pending.type) >= 0); }
+
+  /* A late player joins a side. They are already listed in match.teams; this event is the moment they become available. */
+  function applyJoin(s, inn, e) {
+    if (!canChangeMatch(s)) throw fail('not_expected', 'join');
+    const t = e.side === 'A' || e.side === 'B' ? s.match.teams[e.side] : null;
+    if (!t || !s.away.has(e.id) || !t.players.some((p) => p.id === e.id)) throw fail('bad_player');
+    s.away.delete(e.id);
+    if (inn.bat !== e.side || inn.done) return;
+    inn.squad.push(e.id);
+    inn.batters[e.id] = newBatter(e.id);
+    if (inn.isSuper) inn.maxWkts = Math.min(s.config.superOverWickets, totalWickets(s, inn.bat));
+    // The last batter was alone only because nobody was left: the newcomer walks in at the other end.
+    if (inn.solo && !inn.soloStart) inn.solo = false;
+  }
+
+  /* Overs can't go below what has been bowled in this innings; the over in progress is always finished. */
+  function oversLimits(s) {
+    const inn = s.innings[s.cur];
+    if (!canChangeMatch(s) || inn.isSuper || inn.done) return null;
+    const bpo = s.config.ballsPerOver;
+    return { min: Math.max(1, Math.ceil(inn.balls / bpo)), max: INT_KEYS.overs[1], now: inn.maxBalls / bpo };
+  }
+  /* First innings: both sides get the new overs. Chase: only the chase changes and the target stays. */
+  function applyOvers(s, inn, e) {
+    const lim = oversLimits(s);
+    if (!lim) throw fail('not_expected', 'overs');
+    if (!Number.isInteger(e.n) || e.n < lim.min || e.n > lim.max || e.n === lim.now) throw fail('bad_overs');
+    s.config.overs = e.n;
+    inn.maxBalls = e.n * s.config.ballsPerOver;
+    if (inn.started && inn.balls >= inn.maxBalls) finish(inn, 'overs');
+  }
+
   function applyTiebreak(s, e) {
     if (!s.pending || s.pending.type !== 'tie') throw fail('not_expected', 'tiebreak');
     if (e.mode === 'share') s.result = { type: 'tie', winner: null };
@@ -1362,7 +1416,8 @@ window.GullyAssets={"capO":"data:image/webp;base64,UklGRoyNAABXRUJQVlA4WAoAAAAQA
   function init(match) {
     if (!match || !match.teams || !match.teams.A || !match.teams.B) throw fail('bad_match');
     const c = normalizeConfig(match.config);
-    const s = { match, config: c, innings: [], cur: 0, pending: null, result: null, bowlout: null, tiebreaks: [], n: 0 };
+    const s = { match, config: c, innings: [], cur: 0, pending: null, result: null, bowlout: null, tiebreaks: [], n: 0, away: new Set() };
+    (match.events || []).forEach((e) => { if (e && e.t === 'join') s.away.add(e.id); });
     s.innings.push(newInnings(s, firstBatting(match), { maxBalls: c.overs * c.ballsPerOver }));
     settle(s);
     return s;
@@ -1381,6 +1436,8 @@ window.GullyAssets={"capO":"data:image/webp;base64,UklGRoyNAABXRUJQVlA4WAoAAAAQA
       case 'swap': applySwap(s, inn); break;
       case 'retire': applyRetire(s, inn, e); break;
       case 'end': applyEnd(s, inn); break;
+      case 'join': applyJoin(s, inn, e); break;
+      case 'overs': applyOvers(s, inn, e); break;
       case 'tiebreak': applyTiebreak(s, e); break;
       case 'bowl': applyBowl(s, e); break;
       default: throw fail('bad_event', e.t);
@@ -1483,7 +1540,7 @@ window.GullyAssets={"capO":"data:image/webp;base64,UklGRoyNAABXRUJQVlA4WAoAAAAQA
 
   return {
     VERSION: 2, PRESETS, DISMISSALS, normalizeConfig, squad, teamOf, isJoker, firstBatting, totalWickets, other,
-    replay, tryAppend, allowedDismissals, batterCandidates, bowlerOptions, vacancies,
+    replay, tryAppend, allowedDismissals, batterCandidates, bowlerOptions, vacancies, canChangeMatch, oversLimits,
     performers, formatOvers, runRate, chaseInfo, ballText, card
   };
 });
@@ -1602,6 +1659,13 @@ window.GullyI18n = {
     copyFailed: "Couldn't copy here. Long-press the image instead.", declined: 'Save cancelled', busy: 'One moment, a save is already open.',
     p_footer: 'Scored with Gully Cricket', p_common: 'common', p_vs: 'VS', making: 'Making your poster…',
     shareHead: 'Gully Cricket · Match #{n} · {date}', sharePotm: 'Performer: {name} {line}', copyHint: 'Copy this text:',
+
+    editTeam: 'Edit team', changeOvers: 'Change overs', backToScoring: 'Back to scoring', newTag: 'New',
+    liveTeamSub: "Add players who come late. Players already in the match can't be changed.",
+    joined: '{name} joined {team}', errRemoveLate: "{name} can't be removed now. Use Undo instead.",
+    oversNow: 'Overs now', oversBowled: 'Bowled so far', target: 'Target', newOvers: 'New overs', oversN: '{n} overs', oversN1: '1 over', oversWas: '{n} (was {was})',
+    oversBothNote: 'Both innings will have these overs.', oversChaseNote: 'Only this chase changes. The target stays the same.',
+    oversEndsNow: 'These overs are already bowled, so the innings will end now.', setOvers: 'Set to {x}', oversSet: 'Match is now {x}', errOvers: "Overs can't be changed to that.",
 
     language: 'Language', theme: 'Theme', th_auto: 'Auto', th_light: 'Light', th_dark: 'Dark',
     glass: 'Look', gl_on: 'Glass', gl_off: 'Solid', glassSub: 'Solid is easier to read in bright sun.',
@@ -1724,6 +1788,13 @@ window.GullyI18n = {
     copyFailed: 'ಇಲ್ಲಿ ನಕಲಿಸಲಾಗಲಿಲ್ಲ. ಚಿತ್ರ ಒತ್ತಿ ಹಿಡಿಯಿರಿ.', declined: 'ಉಳಿಸುವುದು ರದ್ದಾಯಿತು', busy: 'ಸ್ವಲ್ಪ ಕಾಯಿರಿ, ಉಳಿಸುವ ವಿಂಡೋ ಈಗಾಗಲೇ ತೆರೆದಿದೆ.',
     p_footer: 'ಗಲ್ಲಿ ಕ್ರಿಕೆಟ್‌ನಲ್ಲಿ ಸ್ಕೋರ್ ಮಾಡಲಾಗಿದೆ', p_common: 'ಕಾಮನ್', p_vs: 'VS', making: 'ಪೋಸ್ಟರ್ ತಯಾರಾಗುತ್ತಿದೆ…',
     shareHead: 'ಗಲ್ಲಿ ಕ್ರಿಕೆಟ್ · ಪಂದ್ಯ #{n} · {date}', sharePotm: 'ಪಂದ್ಯಶ್ರೇಷ್ಠ: {name} {line}', copyHint: 'ಈ ಪಠ್ಯವನ್ನು ನಕಲಿಸಿ:',
+
+    editTeam: 'ತಂಡ ಬದಲಿಸಿ', changeOvers: 'ಓವರ್ ಬದಲಿಸಿ', backToScoring: 'ಸ್ಕೋರಿಂಗ್‌ಗೆ ಹಿಂತಿರುಗಿ', newTag: 'ಹೊಸ',
+    liveTeamSub: 'ತಡವಾಗಿ ಬಂದ ಆಟಗಾರರನ್ನು ಸೇರಿಸಿ. ಈಗಾಗಲೇ ಆಡುತ್ತಿರುವವರನ್ನು ಬದಲಿಸಲು ಆಗುವುದಿಲ್ಲ.',
+    joined: '{name} {team} ತಂಡ ಸೇರಿದರು', errRemoveLate: '{name} ಅವರನ್ನು ಈಗ ತೆಗೆಯಲು ಆಗುವುದಿಲ್ಲ. ಅನ್‌ಡು ಬಳಸಿ.',
+    oversNow: 'ಈಗಿನ ಓವರ್‌ಗಳು', oversBowled: 'ಇಲ್ಲಿಯವರೆಗೆ ಬೌಲ್ ಆಗಿದ್ದು', target: 'ಗುರಿ', newOvers: 'ಹೊಸ ಓವರ್‌ಗಳು', oversN: '{n} ಓವರ್', oversN1: '1 ಓವರ್', oversWas: '{n} (ಮೊದಲು {was})',
+    oversBothNote: 'ಎರಡೂ ಇನ್ನಿಂಗ್ಸ್‌ಗೆ ಇಷ್ಟೇ ಓವರ್‌ಗಳು.', oversChaseNote: 'ಈ ಚೇಸ್ ಮಾತ್ರ ಬದಲಾಗುತ್ತದೆ. ಗುರಿ ಹಾಗೆಯೇ ಇರುತ್ತದೆ.',
+    oversEndsNow: 'ಇಷ್ಟು ಓವರ್ ಈಗಾಗಲೇ ಮುಗಿದಿದೆ, ಆದ್ದರಿಂದ ಇನ್ನಿಂಗ್ಸ್ ಈಗಲೇ ಮುಗಿಯುತ್ತದೆ.', setOvers: '{x} ಮಾಡಿ', oversSet: 'ಪಂದ್ಯ ಈಗ {x}', errOvers: 'ಓವರ್ ಹಾಗೆ ಬದಲಿಸಲು ಆಗುವುದಿಲ್ಲ.',
 
     language: 'ಭಾಷೆ', theme: 'ಥೀಮ್', th_auto: 'ಸ್ವಯಂ', th_light: 'ಲೈಟ್', th_dark: 'ಡಾರ್ಕ್',
     glass: 'ನೋಟ', gl_on: 'ಗ್ಲಾಸ್', gl_off: 'ಸಾಲಿಡ್', glassSub: 'ಬಿಸಿಲಿನಲ್ಲಿ ಸಾಲಿಡ್ ಓದಲು ಸುಲಭ.',
@@ -2042,7 +2113,7 @@ window.GullyI18n = {
   }
   function teamColorOf(m, id) { const s = E.teamOf(m, id); return s === 'A' || s === 'B' ? safeColor(m.teams[s].color) : 'var(--ball)'; }
   function teamNameOf(m, id) { const s = E.teamOf(m, id); return s === 'A' || s === 'B' ? m.teams[s].name : t('joker'); }
-  const ERRS = { no_replacement: 'errNoReplacement', cannot_swap: 'errCannotSwap' };
+  const ERRS = { no_replacement: 'errNoReplacement', cannot_swap: 'errCannotSwap', bad_overs: 'errOvers' };
   function dispatch(ev) {
     const m = liveMatch();
     if (!m) return false;
@@ -2293,7 +2364,7 @@ window.GullyI18n = {
   }
   /* Bottom tab bar for the three top-level screens; built once so its highlight can glide between tabs. */
   const TABS = ['home', 'board', 'history'];
-  const DEPTH = { home: 0, board: 0, history: 0, regulars: 1, teams: 1, rules: 2, toss: 3, match: 4, result: 5, poster: 6 };
+  const DEPTH = { home: 0, board: 0, history: 0, regulars: 1, teams: 1, rules: 2, toss: 3, match: 4, liveTeam: 5, liveOvers: 5, result: 5, poster: 6 };
   function renderTabs() {
     const el = $('#tabs');
     if (!el) return;
@@ -3083,6 +3154,7 @@ window.GullyI18n = {
       (!inn.solo && inn.striker && inn.nonStriker ? '<button class="icon-btn swap-btn" data-act="swap" aria-label="' + h('swap') + '" title="' + h('swap') + '">' + ICON.swap + '</button>' : '') + '</div></section>';
     x += overTracker(m, inn, bpo);
     x += pad(inn, c);
+    x += liveTools(st);
     return [x, ''];
   }
   /* Before the first ball of an over the bowler can still be swapped: the name becomes a button. */
@@ -3143,6 +3215,8 @@ window.GullyI18n = {
     else if (e.t === 'swap') x = t('uSwap');
     else if (e.t === 'retire') x = t('uRetire');
     else if (e.t === 'end') x = t('uEnd');
+    else if (e.t === 'join') x = '+' + nm(e.id);
+    else if (e.t === 'overs') x = t(e.n === 1 ? 'oversN1' : 'oversN', { n: e.n });
     else if (e.t === 'tiebreak') x = t('tb_' + e.mode);
     else if (e.t === 'bowl') x = t(e.hit ? 'hit' : 'miss');
     return x ? t('undoX', { x }) : t('undo');
@@ -3229,7 +3303,7 @@ window.GullyI18n = {
     if (lastBall && lastBall.w && f) { const b = inn.batters[f.id]; sub = playerName(m, b.id) + ' · ' + howText(m, b) + ' · ' + b.runs + ' (' + b.balls + ')'; }
     return sheetWrap(t('nextBatter'), (sub ? '<p class="sheet-sub">' + esc(sub) + '</p>' : '') +
       '<div class="pick-list">' + cands.map((id) => { const b = inn.batters[id]; return '<button class="pick" data-act="batter" data-id="' + esc(id) + '"><span>' + esc(playerName(m, id)) + '</span>' + (b.status === 'retired' ? '<small>' + h('retiredTag') + ' · ' + b.runs + ' (' + b.balls + ')</small>' : '') + '</button>'; }).join('') + '</div>' +
-      '<div class="sheet-actions">' + undoBtn(m) + smallBtn('endInningsAsk', '', t('endInnings')) + '</div>', true);
+      '<div class="sheet-actions">' + undoBtn(m) + smallBtn('endInningsAsk', '', t('endInnings')) + '</div>' + liveTools(st), true);
   }
   function shNextBowler(m, st) {
     const inn = st.innings[st.cur], bpo = st.config.ballsPerOver;
@@ -3239,7 +3313,7 @@ window.GullyI18n = {
     return sheetWrap(t('nextBowler'), (inn.overs.length > 1 ? '<p class="sheet-sub">' + h('overDone', { n: inn.overs.length - 1, r: overRuns }) + '</p>' : '') +
       '<div class="pick-list">' + opts.map((o) => { const b = inn.bowlers[o.id]; return '<button class="pick" data-act="bowler" data-id="' + esc(o.id) + '"' + (o.disabled ? ' disabled' : '') + '><span>' + esc(playerName(m, o.id)) + '</span><small>' + (o.disabled ? h('r_' + o.reason) : (b ? figText(b, bpo) : '0-0-0-0')) + '</small></button>'; }).join('') + '</div>' +
       (opts.some((o) => o.relaxed) ? '<p class="meta">' + h('relaxed') + '</p>' : '') +
-      '<div class="sheet-actions">' + undoBtn(m) + (!inn.solo && inn.striker && inn.nonStriker ? smallBtn('swap', ICON.swap, t('swap')) : '') + smallBtn('endInningsAsk', '', t('endInnings')) + '</div>', true);
+      '<div class="sheet-actions">' + undoBtn(m) + (!inn.solo && inn.striker && inn.nonStriker ? smallBtn('swap', ICON.swap, t('swap')) : '') + smallBtn('endInningsAsk', '', t('endInnings')) + '</div>' + liveTools(st), true);
   }
   A.batter = (ds) => dispatch({ t: 'batter', id: ds.id });
   A.bowler = (ds) => dispatch({ t: 'bowler', id: ds.id });
@@ -3247,7 +3321,7 @@ window.GullyI18n = {
   A.undo = () => {
     const m = liveMatch();
     if (!m || !m.events.length) return;
-    m.events.pop();
+    popEvent(m);
     S.mod = noMods(); S.sheet = null;
     Store.touchMatch(m);
     haptic(15);
@@ -3316,10 +3390,10 @@ window.GullyI18n = {
   SHEETS.rules = () => {
     const m = S.screen === 'result' || S.screen === 'poster' ? findMatch(S.viewId) : liveMatch();
     if (!m) return '';
-    const c = E.normalizeConfig(m.config);
+    const c = E.normalizeConfig(m.config), now = stateOf(m), oversNow = now ? now.config.overs : c.overs;
     const yn = (v) => t(v ? 'on' : 'off');
     // Re-bowl rows only appear for older matches that were played without re-bowling.
-    const rows = [[t('overs'), c.overs], [t('bpo'), c.ballsPerOver], [t('wideRun'), yn(c.wideRuns > 0)]].concat(c.wideRebowl ? [] : [[t('wideRebowl'), yn(false)]],
+    const rows = [[t('overs'), oversNow === c.overs ? c.overs : t('oversWas', { n: oversNow, was: c.overs })], [t('bpo'), c.ballsPerOver], [t('wideRun'), yn(c.wideRuns > 0)]].concat(c.wideRebowl ? [] : [[t('wideRebowl'), yn(false)]],
       [[t('nbRun'), yn(c.nbRuns > 0)]], c.nbRebowl ? [] : [[t('nbRebowl'), yn(false)]],
       [[t('freeHit'), yn(c.freeHit)], [t('byes'), yn(c.byes)], [t('sixOut'), c.sixOut ? (c.sixOutRuns ? t('sixOutRuns') : t('on')) : t('off')],
       [t('creaseQ'), t(c.singleBatter ? 'crease1' : 'crease2')], [t('lastMan'), c.singleBatter ? '—' : yn(c.lastManStands)], [t('lbw'), yn(c.lbw)], [t('hitWicket'), yn(c.hitWicket)], [t('retireAt'), c.retireAt ? t('runsUnit', { n: c.retireAt }) : t('off')],
@@ -3329,6 +3403,131 @@ window.GullyI18n = {
     return sheetWrap(t('viewRules'), '<ul class="rules-list">' + rows.map((r) => '<li><span>' + esc(r[0]) + '</span><span>' + esc(r[1]) + '</span></li>').join('') + '</ul>' +
       (house.length ? '<p class="label">' + h('house') + '</p><div class="chip-row">' + house.map((k) => '<span class="chip">' + h('h_' + k) + '</span>').join('') + '</div>' : ''));
   };
+
+  /* ---------- CHANGES WHILE SCORING: late players and overs ----------
+     Both are events in the match log, so undo takes them back and every ball already scored stays as it was. */
+  function liveTools(st) {
+    if (!E.canChangeMatch(st)) return '';
+    return '<div class="live-tools"><button class="pill" data-act="liveTeam">' + ICON.list + '<span>' + h('editTeam') + '</span></button>' +
+      (E.oversLimits(st) ? '<button class="pill" data-act="liveOvers">' + ICON.ball + '<span>' + h('changeOvers') + '</span></button>' : '') + '</div>';
+  }
+  /* Takes back the last event. A late player also leaves the team lists they were added to. */
+  function popEvent(m) {
+    const e = m.events.pop();
+    if (e && e.t === 'join') dropJoined(m, e);
+  }
+  function dropJoined(m, e) {
+    const out = (tm) => { if (tm) tm.players = tm.players.filter((p) => p.id !== e.id); };
+    out(m.teams[e.side]);
+    const saved = teamById(m.teams[e.side].id);
+    if (saved) { out(saved); Store.touchMeta(); }
+  }
+  A.liveBack = () => go('match');
+  A.liveTeam = () => go('liveTeam');
+  VIEWS.liveTeam = () => {
+    const m = liveMatch(), st = stateOf(m);
+    if (!m || !st || !E.canChangeMatch(st)) { S.screen = m ? 'match' : 'home'; return null; }
+    return [topbar(h('editTeam'), 'liveBack') + '<p class="meta live-note">' + h('liveTeamSub') + '</p>' + liveTeamCard(m, st, 'A') + liveTeamCard(m, st, 'B'),
+      '<button class="pill primary" data-act="liveBack">' + h('backToScoring') + '</button>'];
+  };
+  const inMatch = (m, name) => hasName(m.teams.A, name) || hasName(m.teams.B, name) || !!(m.joker && norm(m.joker.name) === norm(name));
+  function liveTeamCard(m, st, side) {
+    const tm = m.teams[side], full = tm.players.length >= MAX_PLAYERS;
+    const row = (p, i) => {
+      const late = m.events.some((e) => e.t === 'join' && e.id === p.id);
+      return '<li' + (late ? '' : ' class="fixed"') + '><span class="num">' + (i + 1) + '</span><span class="pname">' + esc(p.name) + (late ? '<small class="new-tag">' + h('newTag') + '</small>' : '') + '</span>' +
+        (late && !hasPlayed(m, p.id) ? '<button class="icon-sm" data-act="liveRemove" data-id="' + esc(p.id) + '" aria-label="' + h('removePlayer', { name: p.name }) + '">' + ICON.x + '</button>' : '') + '</li>';
+    };
+    const regs = sortedRegulars().filter((r) => !inMatch(m, r.name));
+    return '<section class="pane team" style="--team:' + safeColor(tm.color) + '"><div class="team-head"><span class="team-dot" aria-hidden="true"></span><h2 class="sec">' + esc(tm.name) + '</h2></div>' +
+      '<ul class="roster">' + tm.players.map(row).join('') +
+      (m.joker ? '<li class="fixed"><span class="num">' + (tm.players.length + 1) + '</span><span class="pname">' + esc(m.joker.name) + '<small class="new-tag dim">' + h('commonTag') + '</small></span></li>' : '') + '</ul>' +
+      (full ? '<p class="meta">' + h('maxPlayers') + '</p></section>'
+        : (regs.length ? '<p class="label">' + h('regulars') + '</p><div class="quick-add">' + regs.map((r) => '<button class="pill pill-sm" data-act="liveAddReg" data-side="' + side + '" data-id="' + esc(r.id) + '">' + ICON.plus + '<span>' + esc(r.name) + '</span></button>').join('') + '</div>' : '') +
+          '<div class="add-row"><label class="sr" for="live' + side + '">' + h('addPlaceholder') + '</label><input id="live' + side + '" class="field" data-enter="liveAdd" data-side="' + side + '" placeholder="' + h('newName') + '" maxlength="300" autocomplete="off" enterkeyhint="done">' +
+          '<button class="pill" data-act="liveAdd" data-side="' + side + '">' + ICON.plus + '<span>' + h('addPlayer') + '</span></button></div></section>');
+  }
+  function joinPlayer(side, r) {
+    const m = liveMatch(), tm = m && m.teams[side];
+    if (!tm || !r) return false;
+    if (m.joker && norm(m.joker.name) === norm(r.name)) { toast(t('isCommon', { name: r.name })); return false; }
+    const there = ['A', 'B'].find((s) => hasName(m.teams[s], r.name));
+    if (there) { toast(t('alreadyIn', { name: r.name, team: m.teams[there].name })); return false; }
+    if (tm.players.length >= MAX_PLAYERS) { toast(t('maxPlayers')); return false; }
+    const p = { id: E.teamOf(m, r.id) ? uid('p') : r.id, name: r.name };
+    tm.players.push(p);
+    if (!dispatch({ t: 'join', side, id: p.id })) { tm.players = tm.players.filter((x) => x !== p); return false; }
+    // The saved team gets the player too, so "play again" keeps them.
+    const saved = teamById(tm.id);
+    if (saved && !hasName(saved, p.name)) saved.players.push({ id: p.id, name: p.name });
+    Store.touchMeta();
+    toast(t('joined', { name: p.name, team: tm.name }));
+    haptic(10);
+    return true;
+  }
+  A.liveAdd = (ds) => {
+    const side = ds.side === 'B' ? 'B' : 'A', input = document.getElementById('live' + side);
+    if (!input) return;
+    const names = splitNames(input.value);
+    if (!names.length) { input.focus(); return; }
+    input.value = '';
+    names.forEach((n) => joinPlayer(side, addRegular(n)));
+    if (S.screen === 'liveTeam') render({ focus: 'live' + side });
+  };
+  A.liveAddReg = (ds) => joinPlayer(ds.side === 'B' ? 'B' : 'A', D.regulars.find((r) => r.id === ds.id));
+  const hasPlayed = (m, id) => m.events.some((e) => e.t !== 'join' && (e.id === id || e.striker === id || e.nonStriker === id || e.bowler === id));
+  /* A late player who hasn't batted or bowled can be taken out again (a typo, wrong team), if that changes nothing already scored. */
+  A.liveRemove = (ds) => {
+    const m = liveMatch(), e = m && m.events.find((x) => x.t === 'join' && x.id === ds.id);
+    if (!e || hasPlayed(m, e.id)) return;
+    const sig = (st) => JSON.stringify(st.innings.map((i) => [i.runs, i.wkts, i.balls, i.striker, i.nonStriker, i.bowler, i.order.map((id) => i.batters[id])]));
+    const events = m.events.filter((x) => x !== e);
+    const teams = Object.assign({}, m.teams, { [e.side]: Object.assign({}, m.teams[e.side], { players: m.teams[e.side].players.filter((p) => p.id !== e.id) }) });
+    let ok = false;
+    try { ok = sig(E.replay(Object.assign({}, m, { teams, events }))) === sig(stateOf(m)); } catch (err) { ok = false; }
+    if (!ok) { toast(t('errRemoveLate', { name: playerName(m, e.id) })); return; }
+    m.events = events;
+    dropJoined(m, e);
+    Store.touchMatch(m);
+    haptic(10);
+    render();
+  };
+
+  A.liveOvers = () => {
+    const m = liveMatch(), st = stateOf(m), lim = st && E.oversLimits(st);
+    if (!lim) return;
+    S.liveOvers = lim.now;
+    go('liveOvers');
+  };
+  VIEWS.liveOvers = () => {
+    const m = liveMatch(), st = stateOf(m), lim = st && E.oversLimits(st);
+    if (!lim) { S.screen = m ? 'match' : 'home'; return null; }
+    const inn = st.innings[st.cur], bpo = st.config.ballsPerOver, bat = m.teams[inn.bat];
+    const n = S.liveOvers = Math.min(lim.max, Math.max(lim.min, S.liveOvers || lim.now));
+    const ends = inn.started && n * bpo <= inn.balls, chase = inn.target != null;
+    const line = (a, b) => '<li><span>' + h(a) + '</span><span>' + esc(b) + '</span></li>';
+    let x = topbar(h('changeOvers'), 'liveBack');
+    x += '<section class="pane" style="--team:' + safeColor(bat.color) + '"><div class="team-head"><span class="team-dot" aria-hidden="true"></span><h2 class="sec">' + h('battingSide', { team: bat.name }) + '</h2></div>' +
+      '<ul class="rules-list">' + line('oversNow', lim.now) + line('oversBowled', E.formatOvers(inn.balls, bpo)) + (chase ? line('target', inn.target) : '') + '</ul></section>';
+    x += '<section class="pane"><div class="stepper-row"><span>' + h('newOvers') + '</span><div class="stepper">' +
+      '<button class="icon-btn" data-act="liveOversStep" data-v="-1" aria-label="−"' + (n <= lim.min ? ' disabled' : '') + '>' + ICON.minus + '</button><output class="num-big" aria-live="polite">' + n + '</output>' +
+      '<button class="icon-btn" data-act="liveOversStep" data-v="1" aria-label="+"' + (n >= lim.max ? ' disabled' : '') + '>' + ICON.plus + '</button></div></div>' +
+      '<div class="chip-row">' + [2, 3, 4, 5, 6, 8, 10, 20].map((k) => chip(String(k), n === k, 'liveOversSet', 'data-v="' + k + '"', k < lim.min)).join('') + '</div>' +
+      '<p class="meta">' + h(chase ? 'oversChaseNote' : 'oversBothNote') + '</p>' +
+      (n === lim.now ? '' : ends ? '<p class="over-warn" role="status">' + h('oversEndsNow') + '</p>'
+        : chase ? '<p class="over-new" role="status">' + h('needFrom', { team: bat.name, r: inn.target - inn.runs, b: n * bpo - inn.balls }) + '</p>' : '') + '</section>';
+    return [x, '<button class="pill primary" data-act="liveOversSave"' + (n === lim.now ? ' disabled' : '') + '>' + h('setOvers', { x: t(n === 1 ? 'oversN1' : 'oversN', { n }) }) + '</button>'];
+  };
+  A.liveOversStep = (ds) => { S.liveOvers += +ds.v; render(); };
+  A.liveOversSet = (ds) => { S.liveOvers = +ds.v; render(); };
+  A.liveOversSave = () => {
+    const n = S.liveOvers;
+    S.screen = 'match'; // dispatch renders, and may move on to the result
+    if (!dispatch({ t: 'overs', n })) { go('liveOvers'); return; }
+    haptic(15);
+    toast(t('oversSet', { x: t(n === 1 ? 'oversN1' : 'oversN', { n }) }));
+  };
+
   A.endInningsAsk = () => confirmAsk(t('endInningsQ'), 'endInnings');
   A.abandonAsk = () => confirmAsk(t('abandonQ'), 'abandon');
   SHEETS.confirm = () => sheetWrap(S.sheet.msg, '<div class="duo" style="margin-top:14px"><button class="pill pill-lg" data-act="closeSheet" data-autofocus>' + h('cancel') + '</button>' +
@@ -3372,6 +3571,7 @@ window.GullyI18n = {
       (single ? '<p class="meta">' + h('singleHint') + '</p>'
         : batIds.length > 1 ? '<p class="label">' + h('nonStriker') + '</p>' + picks(batIds, 'nonStriker', [O.striker, O.bowler], noneChip) + (O.nonStriker === NONE ? '<p class="meta">' + h('aloneHint') + '</p>' : '') : '') + '</section>';
     x += '<section class="pane"><h2 class="sec">' + h('bowlingSide', { team: bowl.name }) + '</h2><p class="label">' + h('openingBowler') + '</p>' + picks(bowlIds, 'bowler', [O.striker, O.nonStriker]) + '</section>';
+    x += liveTools(st);
     if (st.innings.length > 1 || m.events.length) x += '<div>' + undoBtn(m) + '</div>';
     const ready = O.striker && O.bowler && (single || batIds.length < 2 || O.nonStriker);
     return [x, '<button class="pill primary" data-act="startInnings"' + (ready ? '' : ' disabled') + '>' + h('startInnings') + '</button>'];
@@ -3493,7 +3693,7 @@ window.GullyI18n = {
   A.reopen = () => {
     const m = findMatch(S.viewId);
     if (!m || D.live || !m.events.length) return;
-    m.events.pop(); m.status = 'live'; m.result = null; D.live = m.id;
+    popEvent(m); m.status = 'live'; m.result = null; D.live = m.id;
     Store.touchMatch(m); Store.touchMeta();
     go('match');
   };
@@ -4276,7 +4476,7 @@ window.GullyI18n = {
   document.addEventListener('pointercancel', endDrag);
   let wake = null, wakeBusy = false;
   async function syncWakeLock() {
-    const want = S.screen === 'match' && document.visibilityState === 'visible';
+    const want = ['match', 'liveTeam', 'liveOvers'].indexOf(S.screen) >= 0 && document.visibilityState === 'visible';
     if (wakeBusy) return;
     wakeBusy = true;
     try {
@@ -4297,7 +4497,7 @@ window.GullyI18n = {
     setTimeout(() => { Store.connect(); capDownloads(); }, 0);
   }
   /* Hardware back button (Android shell): close a sheet, else step back a screen. false = let the app close. */
-  const BACK = { teams: 'home', rules: 'toTeams', toss: 'toRulesBack', match: 'home', result: 'resultBack', poster: 'backToResult', history: 'home', board: 'home', regulars: 'regBack' };
+  const BACK = { teams: 'home', rules: 'toTeams', toss: 'toRulesBack', match: 'home', result: 'resultBack', liveTeam: 'liveBack', liveOvers: 'liveBack', poster: 'backToResult', history: 'home', board: 'home', regulars: 'regBack' };
   function goBack() {
     if (S.sheet) { closeSheet(); return true; }
     if (S.screen === 'regulars' && S.regMode === 'welcome') return false;

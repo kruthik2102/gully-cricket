@@ -61,6 +61,9 @@
     if (match.joker && match.joker.id && ids.indexOf(match.joker.id) < 0) ids.push(match.joker.id);
     return ids;
   }
+  /* The squad as it stands at this point of the log: players who join later (a 'join' event) are left out until then,
+     so adding someone in the 4th over never changes how the first three are replayed. */
+  function squadNow(s, side) { return squad(s.match, side).filter((id) => !s.away.has(id)); }
   function isJoker(match, id) { return !!(match.joker && match.joker.id === id); }
   function teamOf(match, id) {
     if (match.joker && match.joker.id === id) return 'J';
@@ -70,7 +73,7 @@
   }
   /* Everyone can get out when batting alone (single-batter rule) or when the last batter may bat alone. */
   function totalWickets(s, side) {
-    const n = squad(s.match, side).length;
+    const n = squadNow(s, side).length;
     return s.config.lastManStands || s.config.singleBatter ? n : Math.max(1, n - 1);
   }
   function wicketsInHand(s, inn) {
@@ -84,12 +87,11 @@
   }
 
   /* ---------- innings ---------- */
+  function newBatter(id) { return { id, runs: 0, balls: 0, fours: 0, sixes: 0, status: 'yet', how: null, bowler: null, retiredOnce: false }; }
   function newInnings(s, bat, o) {
-    const ids = squad(s.match, bat);
+    const ids = squadNow(s, bat);
     const batters = {};
-    ids.forEach((id) => {
-      batters[id] = { id, runs: 0, balls: 0, fours: 0, sixes: 0, status: 'yet', how: null, bowler: null, retiredOnce: false };
-    });
+    ids.forEach((id) => { batters[id] = newBatter(id); });
     return {
       idx: s.innings.length, bat, bowl: other(bat), isSuper: !!o.isSuper, superNo: o.superNo || 0,
       maxBalls: o.maxBalls, maxWkts: o.maxWkts == null ? Infinity : o.maxWkts,
@@ -150,7 +152,7 @@
      forChange = mid-over replacement ("baby over" / injury): the current bowler is left out. */
   function bowlerOptions(s, inn, forChange) {
     const c = s.config;
-    const ids = squad(s.match, inn.bowl).filter((id) => id !== inn.striker && id !== inn.nonStriker &&
+    const ids = squadNow(s, inn.bowl).filter((id) => id !== inn.striker && id !== inn.nonStriker &&
       (c.jokerBowls || !isJoker(s.match, id)) && !(forChange && id === inn.bowler));
     const cap = c.maxOversPerBowler > 0 && !inn.isSuper ? c.maxOversPerBowler * c.ballsPerOver : Infinity;
     const midOver = inn.overBalls > 0;
@@ -223,7 +225,7 @@
   /* ---------- event handlers ---------- */
   function applyStart(s, inn, e) {
     if (!s.pending || s.pending.type !== 'openers') throw fail('not_expected', 'start');
-    const bowlSquad = squad(s.match, inn.bowl);
+    const bowlSquad = squadNow(s, inn.bowl);
     const st = e.striker, ns = e.nonStriker || null, bw = e.bowler;
     if (inn.squad.indexOf(st) < 0) throw fail('bad_striker');
     // Single-batter rule: one batter at the crease. Otherwise a missing non-striker means "bat alone" this innings.
@@ -364,6 +366,40 @@
     finish(inn, 'declared');
   }
 
+  /* ---------- changes made while the match is on ---------- */
+  function canChangeMatch(s) { return !s.result && (!s.pending || ['openers', 'batter', 'bowler'].indexOf(s.pending.type) >= 0); }
+
+  /* A late player joins a side. They are already listed in match.teams; this event is the moment they become available. */
+  function applyJoin(s, inn, e) {
+    if (!canChangeMatch(s)) throw fail('not_expected', 'join');
+    const t = e.side === 'A' || e.side === 'B' ? s.match.teams[e.side] : null;
+    if (!t || !s.away.has(e.id) || !t.players.some((p) => p.id === e.id)) throw fail('bad_player');
+    s.away.delete(e.id);
+    if (inn.bat !== e.side || inn.done) return;
+    inn.squad.push(e.id);
+    inn.batters[e.id] = newBatter(e.id);
+    if (inn.isSuper) inn.maxWkts = Math.min(s.config.superOverWickets, totalWickets(s, inn.bat));
+    // The last batter was alone only because nobody was left: the newcomer walks in at the other end.
+    if (inn.solo && !inn.soloStart) inn.solo = false;
+  }
+
+  /* Overs can't go below what has been bowled in this innings; the over in progress is always finished. */
+  function oversLimits(s) {
+    const inn = s.innings[s.cur];
+    if (!canChangeMatch(s) || inn.isSuper || inn.done) return null;
+    const bpo = s.config.ballsPerOver;
+    return { min: Math.max(1, Math.ceil(inn.balls / bpo)), max: INT_KEYS.overs[1], now: inn.maxBalls / bpo };
+  }
+  /* First innings: both sides get the new overs. Chase: only the chase changes and the target stays. */
+  function applyOvers(s, inn, e) {
+    const lim = oversLimits(s);
+    if (!lim) throw fail('not_expected', 'overs');
+    if (!Number.isInteger(e.n) || e.n < lim.min || e.n > lim.max || e.n === lim.now) throw fail('bad_overs');
+    s.config.overs = e.n;
+    inn.maxBalls = e.n * s.config.ballsPerOver;
+    if (inn.started && inn.balls >= inn.maxBalls) finish(inn, 'overs');
+  }
+
   function applyTiebreak(s, e) {
     if (!s.pending || s.pending.type !== 'tie') throw fail('not_expected', 'tiebreak');
     if (e.mode === 'share') s.result = { type: 'tie', winner: null };
@@ -457,7 +493,8 @@
   function init(match) {
     if (!match || !match.teams || !match.teams.A || !match.teams.B) throw fail('bad_match');
     const c = normalizeConfig(match.config);
-    const s = { match, config: c, innings: [], cur: 0, pending: null, result: null, bowlout: null, tiebreaks: [], n: 0 };
+    const s = { match, config: c, innings: [], cur: 0, pending: null, result: null, bowlout: null, tiebreaks: [], n: 0, away: new Set() };
+    (match.events || []).forEach((e) => { if (e && e.t === 'join') s.away.add(e.id); });
     s.innings.push(newInnings(s, firstBatting(match), { maxBalls: c.overs * c.ballsPerOver }));
     settle(s);
     return s;
@@ -476,6 +513,8 @@
       case 'swap': applySwap(s, inn); break;
       case 'retire': applyRetire(s, inn, e); break;
       case 'end': applyEnd(s, inn); break;
+      case 'join': applyJoin(s, inn, e); break;
+      case 'overs': applyOvers(s, inn, e); break;
       case 'tiebreak': applyTiebreak(s, e); break;
       case 'bowl': applyBowl(s, e); break;
       default: throw fail('bad_event', e.t);
@@ -578,7 +617,7 @@
 
   return {
     VERSION: 2, PRESETS, DISMISSALS, normalizeConfig, squad, teamOf, isJoker, firstBatting, totalWickets, other,
-    replay, tryAppend, allowedDismissals, batterCandidates, bowlerOptions, vacancies,
+    replay, tryAppend, allowedDismissals, batterCandidates, bowlerOptions, vacancies, canChangeMatch, oversLimits,
     performers, formatOvers, runRate, chaseInfo, ballText, card
   };
 });

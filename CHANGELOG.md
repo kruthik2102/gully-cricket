@@ -4,6 +4,17 @@ Every release is listed here, newest first. To update, download the new APK from
 
 ---
 
+## [1.3.0] - 2026-12-24 · Late players and overs, while you score
+
+### Scoring
+- **Edit team:** a new button below the run keys. Someone turned up late? Add them to either team from your regulars or by typing a name. They can bat and bowl straight away. Players already in the match can't be changed.
+- **Change overs:** the button next to it. In the first innings both teams get the new overs. In a chase only the chase changes and the target stays the same.
+- Both buttons are also on the next batter and next bowler pickers, and at the innings break.
+- **Undo** takes back an added player or an overs change like any ball.
+- If the last batter is batting alone and a late player joins, they walk in at the other end.
+
+---
+
 ## [1.2.2] - 2026-10-19 · A proper trophy for the day poster
 
 ### Day poster
@@ -104,6 +115,7 @@ A big update. It also includes everything from the 1.1 preview, which was never 
 - **English and ಕನ್ನಡ**, light and dark themes, and a Solid look for bright sun.
 - Works fully offline, with no internet permission, ads or accounts. Back up or move matches from Settings → Backup.
 
+[1.3.0]: ../../releases/tag/v1.3.0
 [1.2.2]: ../../releases/tag/v1.2.2
 [1.2.1]: ../../releases/tag/v1.2.1
 [1.2.0]: ../../releases/tag/v1.2.0

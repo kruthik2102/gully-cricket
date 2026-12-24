@@ -33,6 +33,7 @@ Needs Android 8.0 or newer. New versions install over the old one and keep your 
 - **Toss.** Flip a 3D gold coin or enter a real coin, or let the last match's winner pick bat or bowl.
 - **One tap per ball.** Big run keys, wide / no-ball / bye pills, undo anything. The over shows as tennis balls; a wicket is the red tape ball.
 - **Wickets the gully way.** Bowled, caught, stumped or run out, then pick the next batter. No fielder names.
+- **Change things mid-match.** Add a late player or change the overs without stopping the scoring.
 - **Ties settled.** Super over, share the match, or a bowl-out.
 - **Performer of the match** from batting and bowling impact, plus a full scorecard.
 - **Today's leaderboard.** Player of the day, orange cap (most runs) and purple cap (most wickets), with a day awards poster.

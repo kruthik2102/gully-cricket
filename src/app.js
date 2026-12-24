@@ -300,7 +300,7 @@
   }
   function teamColorOf(m, id) { const s = E.teamOf(m, id); return s === 'A' || s === 'B' ? safeColor(m.teams[s].color) : 'var(--ball)'; }
   function teamNameOf(m, id) { const s = E.teamOf(m, id); return s === 'A' || s === 'B' ? m.teams[s].name : t('joker'); }
-  const ERRS = { no_replacement: 'errNoReplacement', cannot_swap: 'errCannotSwap' };
+  const ERRS = { no_replacement: 'errNoReplacement', cannot_swap: 'errCannotSwap', bad_overs: 'errOvers' };
   function dispatch(ev) {
     const m = liveMatch();
     if (!m) return false;
@@ -551,7 +551,7 @@
   }
   /* Bottom tab bar for the three top-level screens; built once so its highlight can glide between tabs. */
   const TABS = ['home', 'board', 'history'];
-  const DEPTH = { home: 0, board: 0, history: 0, regulars: 1, teams: 1, rules: 2, toss: 3, match: 4, result: 5, poster: 6 };
+  const DEPTH = { home: 0, board: 0, history: 0, regulars: 1, teams: 1, rules: 2, toss: 3, match: 4, liveTeam: 5, liveOvers: 5, result: 5, poster: 6 };
   function renderTabs() {
     const el = $('#tabs');
     if (!el) return;
@@ -1341,6 +1341,7 @@
       (!inn.solo && inn.striker && inn.nonStriker ? '<button class="icon-btn swap-btn" data-act="swap" aria-label="' + h('swap') + '" title="' + h('swap') + '">' + ICON.swap + '</button>' : '') + '</div></section>';
     x += overTracker(m, inn, bpo);
     x += pad(inn, c);
+    x += liveTools(st);
     return [x, ''];
   }
   /* Before the first ball of an over the bowler can still be swapped: the name becomes a button. */
@@ -1401,6 +1402,8 @@
     else if (e.t === 'swap') x = t('uSwap');
     else if (e.t === 'retire') x = t('uRetire');
     else if (e.t === 'end') x = t('uEnd');
+    else if (e.t === 'join') x = '+' + nm(e.id);
+    else if (e.t === 'overs') x = t(e.n === 1 ? 'oversN1' : 'oversN', { n: e.n });
     else if (e.t === 'tiebreak') x = t('tb_' + e.mode);
     else if (e.t === 'bowl') x = t(e.hit ? 'hit' : 'miss');
     return x ? t('undoX', { x }) : t('undo');
@@ -1487,7 +1490,7 @@
     if (lastBall && lastBall.w && f) { const b = inn.batters[f.id]; sub = playerName(m, b.id) + ' · ' + howText(m, b) + ' · ' + b.runs + ' (' + b.balls + ')'; }
     return sheetWrap(t('nextBatter'), (sub ? '<p class="sheet-sub">' + esc(sub) + '</p>' : '') +
       '<div class="pick-list">' + cands.map((id) => { const b = inn.batters[id]; return '<button class="pick" data-act="batter" data-id="' + esc(id) + '"><span>' + esc(playerName(m, id)) + '</span>' + (b.status === 'retired' ? '<small>' + h('retiredTag') + ' · ' + b.runs + ' (' + b.balls + ')</small>' : '') + '</button>'; }).join('') + '</div>' +
-      '<div class="sheet-actions">' + undoBtn(m) + smallBtn('endInningsAsk', '', t('endInnings')) + '</div>', true);
+      '<div class="sheet-actions">' + undoBtn(m) + smallBtn('endInningsAsk', '', t('endInnings')) + '</div>' + liveTools(st), true);
   }
   function shNextBowler(m, st) {
     const inn = st.innings[st.cur], bpo = st.config.ballsPerOver;
@@ -1497,7 +1500,7 @@
     return sheetWrap(t('nextBowler'), (inn.overs.length > 1 ? '<p class="sheet-sub">' + h('overDone', { n: inn.overs.length - 1, r: overRuns }) + '</p>' : '') +
       '<div class="pick-list">' + opts.map((o) => { const b = inn.bowlers[o.id]; return '<button class="pick" data-act="bowler" data-id="' + esc(o.id) + '"' + (o.disabled ? ' disabled' : '') + '><span>' + esc(playerName(m, o.id)) + '</span><small>' + (o.disabled ? h('r_' + o.reason) : (b ? figText(b, bpo) : '0-0-0-0')) + '</small></button>'; }).join('') + '</div>' +
       (opts.some((o) => o.relaxed) ? '<p class="meta">' + h('relaxed') + '</p>' : '') +
-      '<div class="sheet-actions">' + undoBtn(m) + (!inn.solo && inn.striker && inn.nonStriker ? smallBtn('swap', ICON.swap, t('swap')) : '') + smallBtn('endInningsAsk', '', t('endInnings')) + '</div>', true);
+      '<div class="sheet-actions">' + undoBtn(m) + (!inn.solo && inn.striker && inn.nonStriker ? smallBtn('swap', ICON.swap, t('swap')) : '') + smallBtn('endInningsAsk', '', t('endInnings')) + '</div>' + liveTools(st), true);
   }
   A.batter = (ds) => dispatch({ t: 'batter', id: ds.id });
   A.bowler = (ds) => dispatch({ t: 'bowler', id: ds.id });
@@ -1505,7 +1508,7 @@
   A.undo = () => {
     const m = liveMatch();
     if (!m || !m.events.length) return;
-    m.events.pop();
+    popEvent(m);
     S.mod = noMods(); S.sheet = null;
     Store.touchMatch(m);
     haptic(15);
@@ -1574,10 +1577,10 @@
   SHEETS.rules = () => {
     const m = S.screen === 'result' || S.screen === 'poster' ? findMatch(S.viewId) : liveMatch();
     if (!m) return '';
-    const c = E.normalizeConfig(m.config);
+    const c = E.normalizeConfig(m.config), now = stateOf(m), oversNow = now ? now.config.overs : c.overs;
     const yn = (v) => t(v ? 'on' : 'off');
     // Re-bowl rows only appear for older matches that were played without re-bowling.
-    const rows = [[t('overs'), c.overs], [t('bpo'), c.ballsPerOver], [t('wideRun'), yn(c.wideRuns > 0)]].concat(c.wideRebowl ? [] : [[t('wideRebowl'), yn(false)]],
+    const rows = [[t('overs'), oversNow === c.overs ? c.overs : t('oversWas', { n: oversNow, was: c.overs })], [t('bpo'), c.ballsPerOver], [t('wideRun'), yn(c.wideRuns > 0)]].concat(c.wideRebowl ? [] : [[t('wideRebowl'), yn(false)]],
       [[t('nbRun'), yn(c.nbRuns > 0)]], c.nbRebowl ? [] : [[t('nbRebowl'), yn(false)]],
       [[t('freeHit'), yn(c.freeHit)], [t('byes'), yn(c.byes)], [t('sixOut'), c.sixOut ? (c.sixOutRuns ? t('sixOutRuns') : t('on')) : t('off')],
       [t('creaseQ'), t(c.singleBatter ? 'crease1' : 'crease2')], [t('lastMan'), c.singleBatter ? '—' : yn(c.lastManStands)], [t('lbw'), yn(c.lbw)], [t('hitWicket'), yn(c.hitWicket)], [t('retireAt'), c.retireAt ? t('runsUnit', { n: c.retireAt }) : t('off')],
@@ -1587,6 +1590,131 @@
     return sheetWrap(t('viewRules'), '<ul class="rules-list">' + rows.map((r) => '<li><span>' + esc(r[0]) + '</span><span>' + esc(r[1]) + '</span></li>').join('') + '</ul>' +
       (house.length ? '<p class="label">' + h('house') + '</p><div class="chip-row">' + house.map((k) => '<span class="chip">' + h('h_' + k) + '</span>').join('') + '</div>' : ''));
   };
+
+  /* ---------- CHANGES WHILE SCORING: late players and overs ----------
+     Both are events in the match log, so undo takes them back and every ball already scored stays as it was. */
+  function liveTools(st) {
+    if (!E.canChangeMatch(st)) return '';
+    return '<div class="live-tools"><button class="pill" data-act="liveTeam">' + ICON.list + '<span>' + h('editTeam') + '</span></button>' +
+      (E.oversLimits(st) ? '<button class="pill" data-act="liveOvers">' + ICON.ball + '<span>' + h('changeOvers') + '</span></button>' : '') + '</div>';
+  }
+  /* Takes back the last event. A late player also leaves the team lists they were added to. */
+  function popEvent(m) {
+    const e = m.events.pop();
+    if (e && e.t === 'join') dropJoined(m, e);
+  }
+  function dropJoined(m, e) {
+    const out = (tm) => { if (tm) tm.players = tm.players.filter((p) => p.id !== e.id); };
+    out(m.teams[e.side]);
+    const saved = teamById(m.teams[e.side].id);
+    if (saved) { out(saved); Store.touchMeta(); }
+  }
+  A.liveBack = () => go('match');
+  A.liveTeam = () => go('liveTeam');
+  VIEWS.liveTeam = () => {
+    const m = liveMatch(), st = stateOf(m);
+    if (!m || !st || !E.canChangeMatch(st)) { S.screen = m ? 'match' : 'home'; return null; }
+    return [topbar(h('editTeam'), 'liveBack') + '<p class="meta live-note">' + h('liveTeamSub') + '</p>' + liveTeamCard(m, st, 'A') + liveTeamCard(m, st, 'B'),
+      '<button class="pill primary" data-act="liveBack">' + h('backToScoring') + '</button>'];
+  };
+  const inMatch = (m, name) => hasName(m.teams.A, name) || hasName(m.teams.B, name) || !!(m.joker && norm(m.joker.name) === norm(name));
+  function liveTeamCard(m, st, side) {
+    const tm = m.teams[side], full = tm.players.length >= MAX_PLAYERS;
+    const row = (p, i) => {
+      const late = m.events.some((e) => e.t === 'join' && e.id === p.id);
+      return '<li' + (late ? '' : ' class="fixed"') + '><span class="num">' + (i + 1) + '</span><span class="pname">' + esc(p.name) + (late ? '<small class="new-tag">' + h('newTag') + '</small>' : '') + '</span>' +
+        (late && !hasPlayed(m, p.id) ? '<button class="icon-sm" data-act="liveRemove" data-id="' + esc(p.id) + '" aria-label="' + h('removePlayer', { name: p.name }) + '">' + ICON.x + '</button>' : '') + '</li>';
+    };
+    const regs = sortedRegulars().filter((r) => !inMatch(m, r.name));
+    return '<section class="pane team" style="--team:' + safeColor(tm.color) + '"><div class="team-head"><span class="team-dot" aria-hidden="true"></span><h2 class="sec">' + esc(tm.name) + '</h2></div>' +
+      '<ul class="roster">' + tm.players.map(row).join('') +
+      (m.joker ? '<li class="fixed"><span class="num">' + (tm.players.length + 1) + '</span><span class="pname">' + esc(m.joker.name) + '<small class="new-tag dim">' + h('commonTag') + '</small></span></li>' : '') + '</ul>' +
+      (full ? '<p class="meta">' + h('maxPlayers') + '</p></section>'
+        : (regs.length ? '<p class="label">' + h('regulars') + '</p><div class="quick-add">' + regs.map((r) => '<button class="pill pill-sm" data-act="liveAddReg" data-side="' + side + '" data-id="' + esc(r.id) + '">' + ICON.plus + '<span>' + esc(r.name) + '</span></button>').join('') + '</div>' : '') +
+          '<div class="add-row"><label class="sr" for="live' + side + '">' + h('addPlaceholder') + '</label><input id="live' + side + '" class="field" data-enter="liveAdd" data-side="' + side + '" placeholder="' + h('newName') + '" maxlength="300" autocomplete="off" enterkeyhint="done">' +
+          '<button class="pill" data-act="liveAdd" data-side="' + side + '">' + ICON.plus + '<span>' + h('addPlayer') + '</span></button></div></section>');
+  }
+  function joinPlayer(side, r) {
+    const m = liveMatch(), tm = m && m.teams[side];
+    if (!tm || !r) return false;
+    if (m.joker && norm(m.joker.name) === norm(r.name)) { toast(t('isCommon', { name: r.name })); return false; }
+    const there = ['A', 'B'].find((s) => hasName(m.teams[s], r.name));
+    if (there) { toast(t('alreadyIn', { name: r.name, team: m.teams[there].name })); return false; }
+    if (tm.players.length >= MAX_PLAYERS) { toast(t('maxPlayers')); return false; }
+    const p = { id: E.teamOf(m, r.id) ? uid('p') : r.id, name: r.name };
+    tm.players.push(p);
+    if (!dispatch({ t: 'join', side, id: p.id })) { tm.players = tm.players.filter((x) => x !== p); return false; }
+    // The saved team gets the player too, so "play again" keeps them.
+    const saved = teamById(tm.id);
+    if (saved && !hasName(saved, p.name)) saved.players.push({ id: p.id, name: p.name });
+    Store.touchMeta();
+    toast(t('joined', { name: p.name, team: tm.name }));
+    haptic(10);
+    return true;
+  }
+  A.liveAdd = (ds) => {
+    const side = ds.side === 'B' ? 'B' : 'A', input = document.getElementById('live' + side);
+    if (!input) return;
+    const names = splitNames(input.value);
+    if (!names.length) { input.focus(); return; }
+    input.value = '';
+    names.forEach((n) => joinPlayer(side, addRegular(n)));
+    if (S.screen === 'liveTeam') render({ focus: 'live' + side });
+  };
+  A.liveAddReg = (ds) => joinPlayer(ds.side === 'B' ? 'B' : 'A', D.regulars.find((r) => r.id === ds.id));
+  const hasPlayed = (m, id) => m.events.some((e) => e.t !== 'join' && (e.id === id || e.striker === id || e.nonStriker === id || e.bowler === id));
+  /* A late player who hasn't batted or bowled can be taken out again (a typo, wrong team), if that changes nothing already scored. */
+  A.liveRemove = (ds) => {
+    const m = liveMatch(), e = m && m.events.find((x) => x.t === 'join' && x.id === ds.id);
+    if (!e || hasPlayed(m, e.id)) return;
+    const sig = (st) => JSON.stringify(st.innings.map((i) => [i.runs, i.wkts, i.balls, i.striker, i.nonStriker, i.bowler, i.order.map((id) => i.batters[id])]));
+    const events = m.events.filter((x) => x !== e);
+    const teams = Object.assign({}, m.teams, { [e.side]: Object.assign({}, m.teams[e.side], { players: m.teams[e.side].players.filter((p) => p.id !== e.id) }) });
+    let ok = false;
+    try { ok = sig(E.replay(Object.assign({}, m, { teams, events }))) === sig(stateOf(m)); } catch (err) { ok = false; }
+    if (!ok) { toast(t('errRemoveLate', { name: playerName(m, e.id) })); return; }
+    m.events = events;
+    dropJoined(m, e);
+    Store.touchMatch(m);
+    haptic(10);
+    render();
+  };
+
+  A.liveOvers = () => {
+    const m = liveMatch(), st = stateOf(m), lim = st && E.oversLimits(st);
+    if (!lim) return;
+    S.liveOvers = lim.now;
+    go('liveOvers');
+  };
+  VIEWS.liveOvers = () => {
+    const m = liveMatch(), st = stateOf(m), lim = st && E.oversLimits(st);
+    if (!lim) { S.screen = m ? 'match' : 'home'; return null; }
+    const inn = st.innings[st.cur], bpo = st.config.ballsPerOver, bat = m.teams[inn.bat];
+    const n = S.liveOvers = Math.min(lim.max, Math.max(lim.min, S.liveOvers || lim.now));
+    const ends = inn.started && n * bpo <= inn.balls, chase = inn.target != null;
+    const line = (a, b) => '<li><span>' + h(a) + '</span><span>' + esc(b) + '</span></li>';
+    let x = topbar(h('changeOvers'), 'liveBack');
+    x += '<section class="pane" style="--team:' + safeColor(bat.color) + '"><div class="team-head"><span class="team-dot" aria-hidden="true"></span><h2 class="sec">' + h('battingSide', { team: bat.name }) + '</h2></div>' +
+      '<ul class="rules-list">' + line('oversNow', lim.now) + line('oversBowled', E.formatOvers(inn.balls, bpo)) + (chase ? line('target', inn.target) : '') + '</ul></section>';
+    x += '<section class="pane"><div class="stepper-row"><span>' + h('newOvers') + '</span><div class="stepper">' +
+      '<button class="icon-btn" data-act="liveOversStep" data-v="-1" aria-label="−"' + (n <= lim.min ? ' disabled' : '') + '>' + ICON.minus + '</button><output class="num-big" aria-live="polite">' + n + '</output>' +
+      '<button class="icon-btn" data-act="liveOversStep" data-v="1" aria-label="+"' + (n >= lim.max ? ' disabled' : '') + '>' + ICON.plus + '</button></div></div>' +
+      '<div class="chip-row">' + [2, 3, 4, 5, 6, 8, 10, 20].map((k) => chip(String(k), n === k, 'liveOversSet', 'data-v="' + k + '"', k < lim.min)).join('') + '</div>' +
+      '<p class="meta">' + h(chase ? 'oversChaseNote' : 'oversBothNote') + '</p>' +
+      (n === lim.now ? '' : ends ? '<p class="over-warn" role="status">' + h('oversEndsNow') + '</p>'
+        : chase ? '<p class="over-new" role="status">' + h('needFrom', { team: bat.name, r: inn.target - inn.runs, b: n * bpo - inn.balls }) + '</p>' : '') + '</section>';
+    return [x, '<button class="pill primary" data-act="liveOversSave"' + (n === lim.now ? ' disabled' : '') + '>' + h('setOvers', { x: t(n === 1 ? 'oversN1' : 'oversN', { n }) }) + '</button>'];
+  };
+  A.liveOversStep = (ds) => { S.liveOvers += +ds.v; render(); };
+  A.liveOversSet = (ds) => { S.liveOvers = +ds.v; render(); };
+  A.liveOversSave = () => {
+    const n = S.liveOvers;
+    S.screen = 'match'; // dispatch renders, and may move on to the result
+    if (!dispatch({ t: 'overs', n })) { go('liveOvers'); return; }
+    haptic(15);
+    toast(t('oversSet', { x: t(n === 1 ? 'oversN1' : 'oversN', { n }) }));
+  };
+
   A.endInningsAsk = () => confirmAsk(t('endInningsQ'), 'endInnings');
   A.abandonAsk = () => confirmAsk(t('abandonQ'), 'abandon');
   SHEETS.confirm = () => sheetWrap(S.sheet.msg, '<div class="duo" style="margin-top:14px"><button class="pill pill-lg" data-act="closeSheet" data-autofocus>' + h('cancel') + '</button>' +
@@ -1630,6 +1758,7 @@
       (single ? '<p class="meta">' + h('singleHint') + '</p>'
         : batIds.length > 1 ? '<p class="label">' + h('nonStriker') + '</p>' + picks(batIds, 'nonStriker', [O.striker, O.bowler], noneChip) + (O.nonStriker === NONE ? '<p class="meta">' + h('aloneHint') + '</p>' : '') : '') + '</section>';
     x += '<section class="pane"><h2 class="sec">' + h('bowlingSide', { team: bowl.name }) + '</h2><p class="label">' + h('openingBowler') + '</p>' + picks(bowlIds, 'bowler', [O.striker, O.nonStriker]) + '</section>';
+    x += liveTools(st);
     if (st.innings.length > 1 || m.events.length) x += '<div>' + undoBtn(m) + '</div>';
     const ready = O.striker && O.bowler && (single || batIds.length < 2 || O.nonStriker);
     return [x, '<button class="pill primary" data-act="startInnings"' + (ready ? '' : ' disabled') + '>' + h('startInnings') + '</button>'];
@@ -1751,7 +1880,7 @@
   A.reopen = () => {
     const m = findMatch(S.viewId);
     if (!m || D.live || !m.events.length) return;
-    m.events.pop(); m.status = 'live'; m.result = null; D.live = m.id;
+    popEvent(m); m.status = 'live'; m.result = null; D.live = m.id;
     Store.touchMatch(m); Store.touchMeta();
     go('match');
   };
@@ -2534,7 +2663,7 @@
   document.addEventListener('pointercancel', endDrag);
   let wake = null, wakeBusy = false;
   async function syncWakeLock() {
-    const want = S.screen === 'match' && document.visibilityState === 'visible';
+    const want = ['match', 'liveTeam', 'liveOvers'].indexOf(S.screen) >= 0 && document.visibilityState === 'visible';
     if (wakeBusy) return;
     wakeBusy = true;
     try {
@@ -2555,7 +2684,7 @@
     setTimeout(() => { Store.connect(); capDownloads(); }, 0);
   }
   /* Hardware back button (Android shell): close a sheet, else step back a screen. false = let the app close. */
-  const BACK = { teams: 'home', rules: 'toTeams', toss: 'toRulesBack', match: 'home', result: 'resultBack', poster: 'backToResult', history: 'home', board: 'home', regulars: 'regBack' };
+  const BACK = { teams: 'home', rules: 'toTeams', toss: 'toRulesBack', match: 'home', result: 'resultBack', liveTeam: 'liveBack', liveOvers: 'liveBack', poster: 'backToResult', history: 'home', board: 'home', regulars: 'regBack' };
   function goBack() {
     if (S.sheet) { closeSheet(); return true; }
     if (S.screen === 'regulars' && S.regMode === 'welcome') return false;
